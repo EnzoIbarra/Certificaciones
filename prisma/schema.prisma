@@ -1,0 +1,232 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  password      String?
+  image         String?
+  role          Role      @default(CLIENT)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts              Account[]
+  certificates          Certificate[]
+  certificationRequests CertificationRequest[]
+  formSubmissions       FormSubmission[]
+  issuedCertificates    IssuedCertificate[]
+  sessions              Session[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Certificate {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  width       Int      @default(800)
+  height      Int      @default(600)
+  background  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  elements           Element[]
+  form               Form?
+  issuedCertificates IssuedCertificate[]
+
+  certificationRequests CertificationRequest[] @relation("CertificateToRequest")
+}
+
+model Element {
+  id            String      @id @default(cuid())
+  type          ElementType
+  x             Int
+  y             Int
+  width         Int
+  height        Int
+  content       String?
+  fontSize      Int?
+  fontFamily    String?
+  fontColor     String?
+  isVariable    Boolean     @default(false)
+  variableName  String?
+  qrUrl         String?
+  certificateId String
+
+  certificate Certificate @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+}
+
+model Form {
+  id            String  @id @default(cuid())
+  name          String
+  description   String?
+  certificateId String  @unique
+
+  certificate Certificate      @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+  fields      FormField[]
+  submissions FormSubmission[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model FormField {
+  id       String    @id @default(cuid())
+  label    String
+  type     FieldType
+  required Boolean   @default(false)
+  options  String?
+  formId   String
+  order    Int?
+
+  form        Form                  @relation(fields: [formId], references: [id], onDelete: Cascade)
+  submissions FormFieldSubmission[]
+}
+
+model FormSubmission {
+  id                    String   @id @default(cuid())
+  formId                String
+  submittedAt           DateTime @default(now())
+  issuedCertificateId   String?
+  userId                String
+  certificateIssuanceId String?  @unique
+
+  fields              FormFieldSubmission[]
+  form                Form                  @relation(fields: [formId], references: [id], onDelete: Cascade)
+  issuedCertificate   IssuedCertificate?    @relation(fields: [issuedCertificateId], references: [id], onDelete: Cascade)
+  certificateIssuance CertificateIssuance?  @relation(name: "CertificateIssuanceToFormSubmission")
+  user                User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model FormFieldSubmission {
+  id           String @id @default(cuid())
+  value        String
+  fieldId      String
+  submissionId String
+
+  field      FormField      @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  submission FormSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+}
+
+model IssuedCertificate {
+  id            String           @id @default(cuid())
+  certificateId String?
+  issuedAt      DateTime         @default(now())
+  pdfUrl        String?
+  userId        String
+  submissions   FormSubmission[]
+  certificate   Certificate?      @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CertificateIssuance {
+  id               String   @id @default(cuid())
+  status           String   @default("PENDING")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  formSubmissionId String?  @unique
+
+  formSubmission FormSubmission? @relation(name: "CertificateIssuanceToFormSubmission", fields: [formSubmissionId], references: [id], onDelete: Cascade)
+}
+
+model CertificationRequest {
+  id                String                     @id @default(cuid())
+  firstName         String
+  lastName          String
+  age               Int
+  municipality      String
+  email             String
+  phone             String
+  organizationType  OrganizationType
+  description       String?
+  status            CertificationRequestStatus @default(PENDING)
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @default(now())
+  approvedBy        String?
+  approvedAt        DateTime?
+  rejectedReason    String?
+  generatedUserId   String?
+  generatedUser     User?                      @relation(fields: [generatedUserId], references: [id], onDelete: Cascade)
+
+  certificateId String?
+  certificate   Certificate? @relation("CertificateToRequest", fields: [certificateId], references: [id])
+}
+
+enum Role {
+  ADMIN
+  CLIENT
+}
+
+enum ElementType {
+  TEXT
+  IMAGE
+  VARIABLE
+  QR
+}
+
+enum FieldType {
+  TEXT
+  EMAIL
+  NUMBER
+  DATE
+  SELECT
+  TEXTAREA
+  CHECKBOX
+}
+
+enum CertificationRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OrganizationType {
+  UNIVERSIDAD
+  ONG
+  SINDICATO
+}
